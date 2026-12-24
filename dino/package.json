@@ -1,0 +1,19 @@
+{
+  "name": "dino-pi",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "chalk": "6.0.1",
+    "diff": "10.0.1",
+    "ignore": "7.0.18",
+    "node-linux-x64": "24.24.0",
+    "typebox": "1.4.12"
+  }
+}
