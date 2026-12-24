@@ -1,0 +1,19 @@
+{
+  "source": "project",
+  "dataset": "../regression_dataset.json",
+  "files": ["train.py", "checks.py"],
+  "editable": ["train.py"],
+  "provider": {"adapter": "mock"},
+  "sandbox": {"backend": "bubblewrap", "memory_mb": 256, "cpus": 1},
+  "commands": {
+    "unit": {"kind": "test", "argv": ["python3", "-B", "/code/checks.py"], "timeout": 3},
+    "fit": {"kind": "experiment", "argv": ["python3", "-B", "/code/train.py"], "timeout": 3, "checkpoint": "model.json"}
+  },
+  "experiments": {
+    "baseline": {"role": "baseline", "command": "fit", "parameters": {"algorithm": "baseline"}},
+    "candidate": {"role": "candidate", "command": "fit", "parameters": {"algorithm": "linear"}},
+    "ablation": {"role": "followup", "command": "fit", "parameters": {"algorithm": "linear", "scale": 0.8}}
+  },
+  "budget": {"steps": 16, "calls": 24, "seconds": 160, "experiments": 8, "followups": 1}
+}
+

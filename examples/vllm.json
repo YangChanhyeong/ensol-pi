@@ -1,0 +1,15 @@
+{
+  "adapter": "vllm",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "model_name": "Qwen3.8-27B",
+  "api_key_env": null,
+  "temperature": 0.0,
+  "max_tokens": 4096,
+  "max_prompt_tokens": 8192,
+  "format_retries": 1,
+  "timeout": 90,
+  "enable_thinking": false,
+  "reasoning_effort": null,
+  "json_mode": true
+}
+

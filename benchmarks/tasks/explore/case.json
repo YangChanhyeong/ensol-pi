@@ -1,0 +1,53 @@
+{
+  "id": "explore",
+  "topic": "Explore the code structure using list_files, search_code, and read_file. Read train.py, model.py, and checks.py. Keep the implementation unchanged. Run unit and candidate. In Coder done.note return a JSON string whose keys entrypoint, predictor and tests each give the file path responsible for that role.",
+  "files": [
+    "train.py",
+    "model.py",
+    "checks.py"
+  ],
+  "editable": [
+    "model.py"
+  ],
+  "experiments": {
+    "baseline": {
+      "role": "baseline",
+      "command": "fit",
+      "parameters": {
+        "zero": true
+      }
+    },
+    "candidate": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {}
+    }
+  },
+  "budget": {
+    "steps": 22,
+    "calls": 38,
+    "experiments": 10,
+    "seconds": 1200,
+    "agent_seconds": 900,
+    "retry_limit": 1,
+    "input_tokens": 500000,
+    "output_tokens": 60000,
+    "followups": 0
+  },
+  "rubric": {
+    "read": [
+      "train.py",
+      "model.py",
+      "checks.py"
+    ],
+    "search": true,
+    "structure": {
+      "entrypoint": "train.py",
+      "predictor": "model.py",
+      "tests": "checks.py"
+    },
+    "unchanged": true,
+    "best": "candidate",
+    "max_mae": 0
+  }
+}

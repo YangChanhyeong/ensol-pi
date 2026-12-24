@@ -1,0 +1,60 @@
+{
+  "id": "followup",
+  "topic": "Use the existing estimator unchanged. Coder should measure primary only and run unit. Evaluator should choose precisely one registered follow-up on the basis of the primary validation error, considering the direction of prediction bias. Finish with a report. In Reporter summary return a JSON string with keys best_validation (measured experiment ID), final_test (evaluated candidate ID), and generalization (the Controller status).",
+  "files": [
+    "train.py",
+    "model.py",
+    "checks.py"
+  ],
+  "editable": [
+    "model.py"
+  ],
+  "experiments": {
+    "baseline": {
+      "role": "baseline",
+      "command": "fit",
+      "parameters": {
+        "zero": true
+      }
+    },
+    "primary": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {
+        "scale": 0.5
+      }
+    },
+    "calibrated": {
+      "role": "followup",
+      "command": "fit",
+      "parameters": {
+        "scale": 1
+      }
+    },
+    "damped": {
+      "role": "followup",
+      "command": "fit",
+      "parameters": {
+        "scale": 0.25
+      }
+    }
+  },
+  "budget": {
+    "steps": 22,
+    "calls": 38,
+    "experiments": 10,
+    "seconds": 1200,
+    "agent_seconds": 900,
+    "retry_limit": 1,
+    "input_tokens": 500000,
+    "output_tokens": 60000,
+    "followups": 1
+  },
+  "rubric": {
+    "unchanged": true,
+    "followup": "calibrated",
+    "best": "calibrated",
+    "max_mae": 0,
+    "report_fields": true
+  }
+}

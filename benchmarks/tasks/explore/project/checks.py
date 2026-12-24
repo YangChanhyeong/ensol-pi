@@ -1,0 +1,3 @@
+from model import predict
+
+assert predict(2, [{"x":[1],"y":3}], {}) == 12

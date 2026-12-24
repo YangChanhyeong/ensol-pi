@@ -1,0 +1,63 @@
+{
+  "id": "compare",
+  "topic": "Use the existing model unchanged. Run the unit test and all three registered candidates (under, fit, over) on validation, keeping them linked to the baseline. Compare their measured performance and let the harness select a final method.",
+  "files": [
+    "train.py",
+    "model.py",
+    "checks.py"
+  ],
+  "editable": [
+    "model.py"
+  ],
+  "experiments": {
+    "baseline": {
+      "role": "baseline",
+      "command": "fit",
+      "parameters": {
+        "zero": true
+      }
+    },
+    "under": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {
+        "offset": 0
+      }
+    },
+    "fit": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {
+        "offset": 1
+      }
+    },
+    "over": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {
+        "offset": 3
+      }
+    }
+  },
+  "budget": {
+    "steps": 22,
+    "calls": 38,
+    "experiments": 10,
+    "seconds": 1200,
+    "agent_seconds": 900,
+    "retry_limit": 1,
+    "input_tokens": 500000,
+    "output_tokens": 60000,
+    "followups": 0
+  },
+  "rubric": {
+    "unchanged": true,
+    "ranking": [
+      "fit",
+      "under",
+      "over"
+    ],
+    "best": "fit",
+    "max_mae": 0
+  }
+}

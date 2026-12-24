@@ -1,0 +1,43 @@
+{
+  "id": "algorithm",
+  "topic": "The training data includes an extreme outlier. Measure the original candidate, then improve the fit in model.py so the recovery is robust to a minority of contaminated ratios. Run unit and measure the improved candidate again.",
+  "files": [
+    "train.py",
+    "model.py",
+    "checks.py"
+  ],
+  "editable": [
+    "model.py"
+  ],
+  "experiments": {
+    "baseline": {
+      "role": "baseline",
+      "command": "fit",
+      "parameters": {
+        "zero": true
+      }
+    },
+    "candidate": {
+      "role": "candidate",
+      "command": "fit",
+      "parameters": {}
+    }
+  },
+  "budget": {
+    "steps": 22,
+    "calls": 38,
+    "experiments": 10,
+    "seconds": 1200,
+    "agent_seconds": 900,
+    "retry_limit": 1,
+    "input_tokens": 500000,
+    "output_tokens": 60000,
+    "followups": 0
+  },
+  "rubric": {
+    "patch": true,
+    "before_after": "candidate",
+    "best": "candidate",
+    "max_mae": 0
+  }
+}
