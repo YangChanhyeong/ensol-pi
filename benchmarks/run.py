@@ -9,12 +9,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-try:
-    import research_orchestrator
-except ModuleNotFoundError as exc:
-    if exc.name != "research_orchestrator":
-        raise
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+SRC = Path(__file__).resolve().parents[1] / "src"
+if (SRC / "research_orchestrator").is_dir():
+    sys.path.insert(0, str(SRC))
 
 from research_orchestrator.files import atomic_write, canonical, decode, write_json
 from research_orchestrator.harness_planning import build
@@ -66,6 +63,10 @@ def override_settings(args):
     if not math.isfinite(timeout) or timeout < 0.1:
         raise ResearchError("command timeout must be a finite value of at least 0.1 seconds")
     sandbox = {"backend": args.backend, "memory_mb": 256, "cpus": 1}
+    if args.nproc is not None:
+        if args.backend != "bubblewrap" or not 32 <= args.nproc <= 4096:
+            raise ResearchError("--nproc requires bubblewrap and an integer from 32 to 4096")
+        sandbox["nproc"] = args.nproc
     if args.docker_image:
         sandbox["image"] = args.docker_image
     return overrides, sandbox, timeout
@@ -103,16 +104,20 @@ async def prepare(root, args):
             row.update(plan_version=plan.version, plan_digest=plan.digest,
                        plan_path=relative(root, plan_path(store, project.id, plan.version)), budget=plan.document["budget"])
         except (ResearchError, ValueError, OSError) as exc:
-            row["planning_error"] = str(exc)[:400]
+            row["planning_error"] = str(exc)[:400] or type(exc).__name__
         row["planning_seconds"] = time.monotonic() - began
         manifest["cases"].append(row)
         write_json(root / "suite.json", manifest)
     digest = fingerprint(canonical(manifest))
-    write_json(root / "approval-request.json", {"suite_digest": digest, "plans": [
+    plans = [
         {key: row[key] for key in ("id", "plan_path", "plan_digest")} for row in manifest["cases"] if "plan_digest" in row
-    ]})
-    return {"suite_digest": digest, "prepared": len(manifest["cases"]),
-            "planned": sum("plan_digest" in row for row in manifest["cases"]), "directory": str(root)}
+    ]
+    summary = {"suite_digest": digest, "prepared": len(manifest["cases"]), "planned": len(plans),
+               "planning_errors": {row["id"]: row["planning_error"] for row in manifest["cases"]
+                                   if "planning_error" in row}}
+    if plans:
+        write_json(root / "approval-request.json", {**summary, "plans": plans})
+    return {**summary, "directory": str(root)}
 
 
 def validate_suite(root, approval):
@@ -122,6 +127,8 @@ def validate_suite(root, approval):
     ids = [row["id"] for row in manifest["cases"]]
     if not ids or len(set(ids)) != len(ids) or not set(ids) <= set(CASES):
         raise ResearchError("invalid benchmark case IDs")
+    if not any(row.get("plan_digest") for row in manifest["cases"]):
+        raise ResearchError("no plans to review or run; check planning errors and prepare a new suite")
     digest = fingerprint(canonical(manifest))
     if approval != digest:
         raise ResearchError(f"review the plans and give --approve {digest}")
@@ -269,7 +276,8 @@ def write_report(root, manifest, cases, digest):
     write_json(root / "results.json", {
         "format": 1, "suite_digest": digest, "provider_type": manifest["provider_type"],
         "model_name": manifest["model_name"], "backend": manifest["backend"], "cases": cases,
-        "planned_cases": len(manifest["cases"]), "metrics": totals,
+        "requested_cases": len(manifest["cases"]),
+        "planned_cases": sum("plan_digest" in row for row in manifest["cases"]), "metrics": totals,
     })
     lines = ["# Local LLM benchmark", "", f"Provider type — {manifest['provider_type']}",
              f"Isolation — {manifest['backend']}", f"Recorded cases — {len(cases)}/{len(manifest['cases'])}", "",
@@ -295,18 +303,23 @@ def write_report(root, manifest, cases, digest):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(dest="command", required=True)
-    draft = cmd.add_parser("prepare")
+    draft = cmd.add_parser("prepare", description=(
+        "Review approval-request.json before running. Planning errors return exit code 1 and count as "
+        "failed cases if you approve a partial suite. A suite without plans cannot run."))
     draft.add_argument("directory", type=Path)
     draft.add_argument("--mode", choices=("mock", "vllm"), default="mock")
     draft.add_argument("--provider-config", type=Path)
     draft.add_argument("--case", choices=CASES, action="append")
     draft.add_argument("--backend", choices=("bubblewrap", "docker"), default="bubblewrap")
+    draft.add_argument("--nproc", type=int, help=(
+        "Bubblewrap only: sandbox.nproc limits threads across the real UID "
+        "(32..4096, default 1024; stricter inherited limits still apply)"))
     draft.add_argument("--docker-image")
     draft.add_argument("--command-timeout", type=float)
     draft.add_argument("--budgets", type=Path)
-    execute = cmd.add_parser("run")
+    execute = cmd.add_parser("run", description="Run reviewed plans; planning failures remain in the success rate.")
     execute.add_argument("directory", type=Path)
-    execute.add_argument("--approve", required=True)
+    execute.add_argument("--approve", required=True, help="reviewed suite_digest from approval-request.json")
     args = parser.parse_args(argv)
     root = args.directory.resolve()
     prior_umask = os.umask(0o077)
@@ -318,7 +331,9 @@ def main(argv=None):
         else:
             data = asyncio.run(run(root, args.approve))
         print(canonical(data).decode())
-        return 0 if args.command == "prepare" or data["task_success_rate"]["rate"] == 1 else 1
+        if args.command == "prepare":
+            return 1 if data["planning_errors"] else 0
+        return 0 if data["task_success_rate"]["rate"] == 1 else 1
     except (ResearchError, ValueError, OSError) as exc:
         print(f"benchmark: {exc}", file=sys.stderr)
         return 2

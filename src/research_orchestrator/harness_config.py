@@ -3,6 +3,7 @@ from pathlib import Path
 
 from . import harness_workspace as workspace
 from .files import canonical, decode
+from .harness_supervisor import DEFAULT_NPROC
 from .local_planning import dataset_bytes, dataset_from_path, provider_settings, router_for
 from .registry import fingerprint
 from .store import ResearchError
@@ -53,7 +54,7 @@ def validate(config):
     if not set(editable) <= set(files):
         raise ResearchError("editable files must be registered source paths")
     s = config["sandbox"]
-    fields(s, ("backend",), ("image", "memory_mb", "cpus", "gpu_ids", "gpu_mode"))
+    fields(s, ("backend",), ("image", "memory_mb", "cpus", "gpu_ids", "gpu_mode", "nproc"))
     backend = s["backend"]
     if backend not in ("bubblewrap", "docker"):
         raise ResearchError("an isolated bubblewrap or docker backend is required")
@@ -66,12 +67,16 @@ def validate(config):
                "memory_mb": limit(s.get("memory_mb", 256), 64, 65_536),
                "cpus": limit(s.get("cpus", 1), 0.1, 32, integer=False)}
     if backend == "docker":
+        if "nproc" in s:
+            raise ResearchError("sandbox.nproc is only supported with bubblewrap")
         image = s.get("image")
         if not isinstance(image, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
             raise ResearchError("Docker requires a preloaded exact image ID")
         sandbox["image"] = image
-    elif "image" in s:
-        raise ResearchError("only Docker accepts an image ID")
+    else:
+        if "image" in s:
+            raise ResearchError("only Docker accepts an image ID")
+        sandbox["nproc"] = limit(s.get("nproc", DEFAULT_NPROC), 32, 4096)
     commands = config["commands"]
     if not isinstance(commands, dict) or not commands or len(commands) > 32:
         raise ResearchError("register test and experiment commands")

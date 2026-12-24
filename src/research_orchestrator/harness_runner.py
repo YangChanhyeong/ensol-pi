@@ -108,6 +108,9 @@ class HarnessRunner:
                 "memory_mb": request["memory_mb"], "cpu_seconds": max(1, math.ceil(command["timeout"])),
                 "cleanup": [*sandbox.docker_prefix(), "rm", "-f", sandbox.container_name(work.id)]
                 if request["backend"] == "docker" else []}
+        if request["backend"] == "bubblewrap":
+            # Plans predating sandbox.nproc approved the old fixed limit.
+            data["nproc"] = request.get("nproc", 128)
         write_json(path / "launch.json", data)
         write_json(path / "config.yaml", {
             "plan_sha": self.plan.digest, "task": work.task.id, "attempt_id": work.id, **spec,

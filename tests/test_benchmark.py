@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import resource
 import shutil
 import subprocess
 import sys
@@ -14,9 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 
-from mock_policy import BenchmarkMock
 from run import CASES, aggregate, validate_suite
+from mock_policy import BenchmarkMock
 from scoring import failure_categories, successful_tools
+from research_orchestrator.harness_supervisor import apply_limits
 from research_orchestrator.models import Task
 from research_orchestrator.store import ResearchError
 
@@ -52,27 +52,15 @@ class BenchmarkScoringTest(unittest.TestCase):
     def test_approval_rejects_the_wrong_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "suite.json").write_text(json.dumps({"format":1,"cases":[{"id":"repair"}]}))
+            (root / "suite.json").write_text(json.dumps({"format":1,"cases":[{"id":"repair","plan_digest":"a"}]}))
             with self.assertRaisesRegex(ResearchError, "review"):
                 validate_suite(root, "not-reviewed")
 
 
-class BenchmarkIntegrationTest(unittest.TestCase):
+class BenchmarkCLI(unittest.TestCase):
+    backend = ()
+
     def setUp(self):
-        image = os.environ.get("BENCHMARK_TEST_DOCKER_IMAGE")
-        self.backend = ("--backend", "docker", "--docker-image", image) if image else ()
-        if not image:
-            isolated = shutil.which("bwrap")
-            if not isolated:
-                self.skipTest("Bubblewrap is unavailable")
-            def process_limit():
-                resource.setrlimit(resource.RLIMIT_NPROC, (128, 128))
-            check = subprocess.run([isolated, "--unshare-all", "--ro-bind", "/usr", "/usr",
-                                    "--ro-bind", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
-                                    "--", "/usr/bin/true"], capture_output=True, text=True, timeout=10,
-                                   preexec_fn=process_limit)
-            if check.returncode:
-                self.skipTest(check.stderr.strip() or "namespace probe failed")
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
@@ -87,6 +75,85 @@ class BenchmarkIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(response.returncode, result_code, response.stderr + response.stdout)
         return json.loads(response.stdout) if response.stdout else None
+
+
+class BenchmarkPreparationTest(BenchmarkCLI):
+    def test_bundled_package_wins_and_installed_package_is_a_fallback(self):
+        shadow = self.root / "research_orchestrator"
+        shadow.mkdir()
+        (shadow / "__init__.py").write_text("raise RuntimeError('wrong package')")
+        standalone = self.root / "benchmarks"
+        standalone.mkdir()
+        for name in ("run.py", "mock_policy.py", "scoring.py"):
+            shutil.copyfile(ROOT / "benchmarks" / name, standalone / name)
+        for script, packages in ((ROOT / "benchmarks/run.py", self.root), (standalone / "run.py", ROOT / "src")):
+            subprocess.run([sys.executable, str(script), "--help"], check=True, capture_output=True,
+                           env={**os.environ, "PYTHONPATH": str(packages)}, timeout=10)
+
+    def test_nproc_is_in_the_reviewed_plan(self):
+        root = self.root / "review"
+        draft = self.invoke("prepare", root, "--case", "repair", "--nproc", "1536")
+        request = json.loads((root / "approval-request.json").read_text())
+        path = root / request["plans"][0]["plan_path"]
+        plan = json.loads(path.read_text())
+        self.assertEqual(plan["harness"]["sandbox"]["nproc"], 1536)
+        plan["harness"]["sandbox"]["nproc"] = 2048
+        path.write_text(json.dumps(plan))
+        self.invoke("run", root, "--approve", draft["suite_digest"], result_code=2)
+        self.assertFalse((root / "run-started").exists())
+
+    def test_invalid_nproc_fails_before_planning(self):
+        root = self.root / "invalid"
+        self.invoke("prepare", root, "--nproc", "31", result_code=2)
+        self.invoke("prepare", root, "--backend", "docker", "--docker-image", "sha256:" + "a" * 64,
+                    "--nproc", "1024", result_code=2)
+        self.assertFalse(root.exists())
+
+    def test_no_plan_cannot_request_approval_or_start(self):
+        root = self.root / "failed"
+        budgets = self.root / "budgets.json"
+        budgets.write_text('{"repair":{"steps":0}}')
+        draft = self.invoke("prepare", root, "--case", "repair", "--budgets", budgets, result_code=1)
+        self.assertEqual(draft["planned"], 0)
+        self.assertIn("[1, 100]", draft["planning_errors"]["repair"])
+        self.assertFalse((root / "approval-request.json").exists())
+        self.invoke("run", root, "--approve", draft["suite_digest"], result_code=2)
+        self.assertFalse((root / "run-started").exists())
+
+
+class BenchmarkIntegrationTest(BenchmarkCLI):
+    def setUp(self):
+        super().setUp()
+        image = os.environ.get("BENCHMARK_TEST_DOCKER_IMAGE")
+        self.backend = ("--backend", "docker", "--docker-image", image) if image else ()
+        if not image:
+            isolated = shutil.which("bwrap")
+            if not isolated:
+                self.skipTest("Bubblewrap is unavailable")
+            def process_limit():
+                apply_limits({"memory_mb": 256, "cpu_seconds": 3})
+            check = subprocess.run([isolated, "--unshare-all", "--ro-bind", "/usr", "/usr",
+                                    "--ro-bind", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+                                    "--", "/usr/bin/true"], capture_output=True, text=True, timeout=10,
+                                   preexec_fn=process_limit)
+            if check.returncode:
+                self.skipTest(check.stderr.strip() or "namespace probe failed")
+
+    def test_partial_planning_failure_is_visible_and_counts_against_success(self):
+        root = self.root / "partial"
+        budgets = self.root / "budgets.json"
+        budgets.write_text('{"repair":{"steps":0}}')
+        draft = self.invoke("prepare", root, "--case", "repair", "--case", "explore",
+                            "--budgets", budgets, result_code=1)
+        request = json.loads((root / "approval-request.json").read_text())
+        self.assertEqual([plan["id"] for plan in request["plans"]], ["explore"])
+        self.assertEqual(request["planning_errors"], draft["planning_errors"])
+        self.assertIn("repair", draft["planning_errors"])
+        summary = self.invoke("run", root, "--approve", draft["suite_digest"], result_code=1)
+        self.assertEqual(summary["task_success_rate"], {"passed": 1, "total": 2, "rate": 0.5})
+        result = json.loads((root / "results.json").read_text())
+        self.assertEqual((result["planned_cases"], result["requested_cases"]), (1, 2))
+        self.assertIsNone(result["cases"][0]["approval"])
 
     def test_five_cases_run_in_independent_harness_projects(self):
         root = self.root / "mock"

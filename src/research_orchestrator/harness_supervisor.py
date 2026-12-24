@@ -6,7 +6,27 @@ import signal
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
+
+
+DEFAULT_NPROC = 1024
+
+
+def apply_limits(request):
+    """Apply the approved Bubblewrap limits in the child before exec."""
+    amount = request["memory_mb"] * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (amount, amount))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
+    resource.setrlimit(resource.RLIMIT_CPU, (request["cpu_seconds"], request["cpu_seconds"] + 1))
+    # Linux counts threads across the real UID, not just inside this sandbox.
+    nproc = request.get("nproc", DEFAULT_NPROC)
+    for inherited in resource.getrlimit(resource.RLIMIT_NPROC):
+        if inherited != resource.RLIM_INFINITY:
+            nproc = min(nproc, inherited)
+    resource.setrlimit(resource.RLIMIT_NPROC, (nproc, nproc))
 
 
 def publish(filename, payload):
@@ -44,15 +64,6 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    def limits():
-        amount = request["memory_mb"] * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (amount, amount))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
-        resource.setrlimit(resource.RLIMIT_CPU, (request["cpu_seconds"], request["cpu_seconds"] + 1))
-        resource.setrlimit(resource.RLIMIT_NPROC, (128, 128))
-
     started = time.monotonic()
     with open("stdout.log", "xb", buffering=0) as stdout, open("stderr.log", "xb", buffering=0) as stderr:
         if stopping:
@@ -61,7 +72,7 @@ def main():
             child = subprocess.Popen(
                 request["argv"], env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
                 stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
-                preexec_fn=limits if request["backend"] == "bubblewrap" else None,
+                preexec_fn=partial(apply_limits, request) if request["backend"] == "bubblewrap" else None,
             )
             try:
                 publish("process.json", {"pid": child.pid, "process_start": identity(child.pid)})
