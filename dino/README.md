@@ -4,6 +4,18 @@
 
 이전 `qwen-offline-kit`보다 이 도구를 쓰세요. 연속 대화, 파일 목록·검색, Pi의 읽기·편집·새 파일 도구, 검사 실패 후 재수정, 세션 저장이 됩니다. vLLM에 `--enable-auto-tool-choice` 를 켜지 않아도 됩니다. 모델은 JSON 한 개만 반환하고, Pi가 도구를 검증·실행합니다.
 
+## 받을 파일
+
+GitHub의 **Code → Download ZIP** 은 소스만 들어 있습니다. `node_modules` 와 Linux용 Node가 없어서 회사 서버에서 `npm install` 이 필요합니다.
+
+의존성까지 포함한 파일은 릴리스입니다.
+
+- https://github.com/YangChanhyeong/ensol-pi/releases/tag/offline-linux-x64
+- `dino-pi-linux-x64.zip`
+- `dino-pi-linux-x64.zip.sha256`
+
+휴대폰에서는 이 릴리스 ZIP을 받은 뒤, USB나 파일 전송으로 회사 PC에 옮기면 됩니다. 휴대폰에서 `npm install` 을 할 필요는 없습니다.
+
 ## 서버에서 시작
 
 `dino-pi-linux-x64.zip` 과 `.sha256` 을 `/home/chanhyeong_y` 로 옮깁니다. 기존 orchestrator 폴더는 그대로 둡니다. 일반 사용자로 실행합니다.
