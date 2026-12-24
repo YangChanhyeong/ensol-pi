@@ -203,6 +203,10 @@ class HarnessIntegration(HarnessBase):
         self.assertIn("ablation", validation)
         self.assertTrue(all("final_test" not in item for item in seen if item["role"] == "evaluator"))
         self.assertTrue(any(item["role"] == "reporter" and item["final_test"] for item in seen))
+        # No bibliography: post1 must not ask a model to invent literature IDs.
+        self.assertEqual(seen[0]["role"], "planner")
+        self.assertEqual(seen[0]["findings"]["sources"], [])
+        self.assertNotIn("researcher", {item["role"] for item in seen})
         supplied = decode(original_data)
         artifacts = self.store.project_path(plan.project_id) / "experiments"
         for features in artifacts.glob("*/attempts/*/input/features.json"):
