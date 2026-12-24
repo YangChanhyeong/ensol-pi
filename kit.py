@@ -3,6 +3,7 @@ import argparse
 import os
 import resource
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ if sys.version_info < (3, 11):
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE / "src"))
 from research_orchestrator import cli, coding
+from research_orchestrator.store import ResearchError
 
 CONFIG = BASE / "examples/vllm.json"
 DEMO = BASE / "examples/code-demo"
@@ -40,7 +42,7 @@ def doctor(argv):
           "· 상속 soft/hard(-1 무제한):", resource.getrlimit(resource.RLIMIT_NPROC))
     try:
         result = coding.check_copy({"probe.py": "print('ok')\n"}, "probe.py", args.nproc)
-    except (coding.ResearchError, OSError, coding.subprocess.SubprocessError) as exc:
+    except (ResearchError, OSError, subprocess.SubprocessError) as exc:
         print("Bubblewrap 실패:", exc)
         return 1
     if not result["ok"] or result["log"].strip() != "ok":
